@@ -183,7 +183,7 @@ export class VfxSystem {
     })
     this.dizzyFilter.enabled = false
 
-    this.worldContainer.filters = [this.blurFilter, this.dizzyFilter]
+    this.worldContainer.filters = null
     this.resize(metrics)
     this.applyBiome('mallorca')
   }
@@ -566,6 +566,9 @@ export class VfxSystem {
     const targetDizzy = isDizzy ? 1 : 0
     this.dizzyBlend += (targetDizzy - this.dizzyBlend) * Math.min(1, seconds * 6)
     if (this.dizzyBlend > 0.01) {
+      if (!this.worldContainer.filters) {
+        this.worldContainer.filters = [this.blurFilter, this.dizzyFilter]
+      }
       this.blurFilter.enabled = true
       this.dizzyFilter.enabled = true
       this.blurFilter.strength = (1.6 + Math.sin(t * 3.8) * 0.7) * this.dizzyBlend
@@ -575,6 +578,9 @@ export class VfxSystem {
     } else {
       this.blurFilter.enabled = false
       this.dizzyFilter.enabled = false
+      if (this.worldContainer.filters !== null) {
+        this.worldContainer.filters = null
+      }
       this.dizzyBlend = 0
     }
 

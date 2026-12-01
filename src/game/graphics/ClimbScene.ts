@@ -127,6 +127,10 @@ export class ClimbScene {
     this.entities.spawnTelegraph(x, unit, tint)
   }
 
+  public spawnSideTelegraph(side: -1 | 1, edgeX: number, y: number, unit: number, tint?: number): void {
+    this.entities.spawnSideTelegraph(side, edgeX, y, unit, tint)
+  }
+
   public recycleEntity(entity: VisualEntity): void {
     this.entities.recycle(entity)
   }

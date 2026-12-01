@@ -159,9 +159,9 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     description: 'Cliff walls deal damage! Stronger gusts and slightly denser obstacles.',
     summitStart: 52_000,
     totalDuration: 104_000,
-    hazardIntervalMultiplier: 0.82,
-    eventWindMultiplier: 1.25,
-    eventDurationMultiplier: 1.2,
+    hazardIntervalMultiplier: 0.86,
+    eventWindMultiplier: 1.18,
+    eventDurationMultiplier: 1.15,
     sideDamage: true,
   },
   pro: {
@@ -170,9 +170,9 @@ export const DIFFICULTY_CONFIGS: Record<Difficulty, DifficultyConfig> = {
     description: 'Steep challenge: jagged walls, fierce squalls, dense drops, and a longer route.',
     summitStart: 58_000,
     totalDuration: 118_000,
-    hazardIntervalMultiplier: 0.68,
-    eventWindMultiplier: 1.55,
-    eventDurationMultiplier: 1.35,
+    hazardIntervalMultiplier: 0.74,
+    eventWindMultiplier: 1.38,
+    eventDurationMultiplier: 1.25,
     sideDamage: true,
   },
 }
@@ -354,32 +354,39 @@ export default function ClimbGame({
 
       if (kind === 'hazard' && runtime.biome === 'summit') {
         const activeHazards = entities.filter((e) => e.kind === 'hazard')
-        if (activeHazards.length >= 3) return
+        if (activeHazards.length >= 2) return
         const hasActiveBat = activeHazards.some((e) => e.hazardVariant === 'bat')
 
-        if (!hasActiveBat && Math.random() < 0.42) {
+        if (!hasActiveBat && Math.random() < 0.35) {
           const fromLeft = Math.random() < 0.5
           const entity = scene.acquireEntity('hazard', runtime.biome, 'bat', m.unit)
-          entity.x = fromLeft ? -26 * m.xScale : m.width + 26 * m.xScale
-          entity.y = m.height * (0.24 + Math.random() * 0.34)
-          entity.vx = (fromLeft ? 1 : -1) * 92 * m.xScale
+          entity.x = fromLeft ? -34 * m.xScale : m.width + 34 * m.xScale
+          entity.y = m.height * (0.2 + Math.random() * 0.28)
+          entity.vx = (fromLeft ? 1 : -1) * 72 * m.xScale
           entity.vy = 0
           entity.spin = 0
           entity.view.position.set(entity.x, entity.y)
+          scene.spawnSideTelegraph(
+            fromLeft ? -1 : 1,
+            fromLeft ? 28 * m.xScale : m.width - 28 * m.xScale,
+            entity.y,
+            m.unit,
+            0xc084fc,
+          )
           entities.push(entity)
           return
         }
 
-        const margin = 40 * m.xScale
+        const margin = 42 * m.xScale
         const entity = scene.acquireEntity('hazard', runtime.biome, 'meteor', m.unit)
         entity.x = margin + Math.random() * Math.max(1, m.width - margin * 2)
-        entity.y = -46 * m.yScale
-        entity.vx = (Math.random() - 0.5) * 46 * m.xScale
-        entity.vy = 138 * m.yScale
+        entity.y = -48 * m.yScale
+        entity.vx = (Math.random() - 0.5) * 34 * m.xScale
+        entity.vy = 118 * m.yScale
         entity.spin = 0
         entity.view.position.set(entity.x, entity.y)
         entity.view.rotation = Math.atan2(-entity.vx, entity.vy)
-        scene.spawnTelegraph(entity.x, m.unit, 0xf59e0b)
+        scene.spawnTelegraph(entity.x, m.unit, 0xf97316)
         entities.push(entity)
         return
       }
@@ -594,14 +601,12 @@ export default function ClimbGame({
         player.x = edge
         player.vx = Math.abs(player.vx) * 0.42 + 65 * m.xScale
         scene?.spawnChalk(edge - 8 * m.unit, player.y, -1)
-        scene?.addShake(2.5)
         if (DIFFICULTY_CONFIGS[runtime.difficulty].sideDamage) damage()
       }
       if (player.x > m.width - edge) {
         player.x = m.width - edge
         player.vx = -Math.abs(player.vx) * 0.42 - 65 * m.xScale
         scene?.spawnChalk(m.width - edge + 8 * m.unit, player.y, 1)
-        scene?.addShake(2.5)
         if (DIFFICULTY_CONFIGS[runtime.difficulty].sideDamage) damage()
       }
       if (player.y < 42 * m.yScale) {
@@ -693,9 +698,10 @@ export default function ClimbGame({
           continue
         }
 
+        const playerRadius = entity.kind === 'hazard' ? 17 * m.unit : 23 * m.unit
         if (
           Math.hypot(runtime.player.x - entity.x, runtime.player.y - entity.y) <
-          entity.radius + 22 * m.unit
+          entity.radius + playerRadius
         ) {
           if (entity.kind === 'hazard') {
             damage()
@@ -974,18 +980,22 @@ export default function ClimbGame({
         return
       }
 
-      if (!runtime.summitEventTriggered && runtime.elapsed >= 62000 && runtime.elapsed < 76000) {
+      if (
+        !runtime.summitEventTriggered &&
+        runtime.elapsed >= runtime.summitStart + 10_000 &&
+        runtime.elapsed < runtime.totalDuration - 8_000
+      ) {
         runtime.summitEventTriggered = true
         runtime.eventBanner = {
           title: '✨ TWILIGHT RIDGE UPDRAFT',
           subtitle: 'High-altitude breeze near the summit — keep hopping smoothly!',
           type: 'vibe',
         }
-        runtime.freezeUntil = runtime.elapsed + 2400
+        runtime.freezeUntil = runtime.elapsed + 2200
         runtime.postFreezeAction = () => {
           const dir = Math.random() < 0.5 ? -1 : 1
-          runtime.eventWind = dir * 165 * runtime.metrics.xScale * DIFFICULTY_CONFIGS[runtime.difficulty].eventWindMultiplier
-          runtime.eventEndsAt = runtime.elapsed + 4000 * DIFFICULTY_CONFIGS[runtime.difficulty].eventDurationMultiplier
+          runtime.eventWind = dir * 125 * runtime.metrics.xScale * DIFFICULTY_CONFIGS[runtime.difficulty].eventWindMultiplier
+          runtime.eventEndsAt = runtime.elapsed + 3400 * DIFFICULTY_CONFIGS[runtime.difficulty].eventDurationMultiplier
         }
         syncHud(true)
         return
@@ -993,8 +1003,8 @@ export default function ClimbGame({
 
       if (runtime.elapsed >= runtime.nextHazardAt) {
         spawn('hazard')
-        const base = runtime.biome === 'alpine' ? 1050 : runtime.biome === 'summit' ? 1480 : 1340
-        const jitter = runtime.biome === 'summit' ? 540 : 480
+        const base = runtime.biome === 'alpine' ? 1100 : runtime.biome === 'summit' ? 1850 : 1340
+        const jitter = runtime.biome === 'summit' ? 650 : 480
         runtime.nextHazardAt =
           runtime.elapsed +
           (base + Math.random() * jitter) * DIFFICULTY_CONFIGS[runtime.difficulty].hazardIntervalMultiplier
