@@ -1,19 +1,12 @@
-
-
-import { inviteName } from './config'
-import type { WeddingPlan } from './WeddingPlannerModal'
-import { VENUE_DETAILS, CROWN_DETAILS, MUSIC_DETAILS, DRINK_DETAILS } from './WeddingPlannerModal'
-
 async function sendNtfy(title: string, body: string): Promise<void> {
   const topic = import.meta.env.VITE_NTFY_TOPIC?.trim()
   if (!topic) {
     if (import.meta.env.DEV) {
-      console.warn('[ntfy] Brak VITE_NTFY_TOPIC — ustaw w .env i zrestartuj dev server.')
+      console.warn('[ntfy] Missing VITE_NTFY_TOPIC — set it in .env and restart the dev server.')
     }
     return
   }
 
-  // Tytuł w URL zamiast nagłówka Title — lepsze CORS i polskie znaki w przeglądarce
   const url = new URL(`https://ntfy.sh/${encodeURIComponent(topic)}`)
   url.searchParams.set('title', title)
 
@@ -25,38 +18,50 @@ async function sendNtfy(title: string, body: string): Promise<void> {
     if (!res.ok) {
       const detail = await res.text().catch(() => '')
       if (import.meta.env.DEV) {
-        console.warn('[ntfy] Serwer odrzucił wiadomość:', res.status, detail)
+        console.warn('[ntfy] Server rejected notification:', res.status, detail)
       }
     }
   } catch (err) {
     if (import.meta.env.DEV) {
-      console.warn('[ntfy] Nie udało się wysłać:', err)
+      console.warn('[ntfy] Failed to send notification:', err)
     }
   }
 }
 
-export async function notifyWeddingDateSelected(date: string): Promise<void> {
+export async function notifyFirstButton(choice: 'Yes' | 'Let me think'): Promise<void> {
+  if (choice === 'Yes') {
+    await sendNtfy('First button: Yes! 💚', 'Tamara clicked "Yes" right away!')
+    return
+  }
   await sendNtfy(
-    `Data wesela zaklepana! 💍💒`,
-    `${inviteName} wybrała datę wesela: ${date}! 💕👰‍♀️🤵`,
+    'First button: Let me think 😉',
+    'Tamara tried to click "Let me think" first!',
   )
 }
 
-export async function notifyInstagramSubmitted(
-  instagram: string,
-  weddingDate?: string,
-  items: string[] = [],
-  weddingPlan?: WeddingPlan,
+export async function notifyDateSelected(date: string): Promise<void> {
+  await sendNtfy('Date day picked! 📅', `Tamara picked the date: ${date}`)
+}
+
+export async function notifyBiomeReached(stage: 2 | 3): Promise<void> {
+  if (stage === 2) {
+    await sendNtfy('Biome 2 reached! 🏔️', 'Tamara reached Stage 2: Alpine Cloudline!')
+    return
+  }
+  await sendNtfy(
+    'Biome 3 reached! ✨',
+    'Tamara reached Stage 3: Twilight Summit (Basecamp)!',
+  )
+}
+
+export async function notifyClimbCompleted(
+  selectedDate: string,
+  stars: number,
 ): Promise<void> {
-  const dateText = weddingDate ? `\nData wesela: ${weddingDate}` : ''
-  const planText = weddingPlan
-    ? `\nPlan wesela:\n- Sala: ${VENUE_DETAILS[weddingPlan.venue].emoji} ${VENUE_DETAILS[weddingPlan.venue].label}\n- Welon: ${CROWN_DETAILS[weddingPlan.crown].emoji} ${CROWN_DETAILS[weddingPlan.crown].label}\n- Pierwszy taniec: ${MUSIC_DETAILS[weddingPlan.music].emoji} ${MUSIC_DETAILS[weddingPlan.music].label}\n- Toast: ${DRINK_DETAILS[weddingPlan.drink].emoji} ${DRINK_DETAILS[weddingPlan.drink].label}`
-    : ''
-  const itemsText = items.length > 0 ? `\nZebrane na sali weselnej: ${items.join(', ')}` : ''
+  const dateText = selectedDate ? `\nDate: ${selectedDate}` : ''
+
   await sendNtfy(
-    `Instagram podany na wesele! 📸💒`,
-    `${inviteName} podała profil: ${instagram}!${dateText}${planText}${itemsText}\nDo zobaczenia na weselu i na insta! 💕`,
+    'Summit reached! ⛰️✨',
+    `Tamara beat the climbing game (${stars} trail stars)!${dateText}`,
   )
 }
-
-

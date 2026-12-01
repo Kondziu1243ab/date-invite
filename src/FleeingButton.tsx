@@ -28,7 +28,11 @@ function clampPosition(
   }
 }
 
-export default function FleeingButton() {
+type FleeingButtonProps = {
+  onAttempt?: () => void
+}
+
+export default function FleeingButton({ onAttempt }: FleeingButtonProps) {
   const btnRef = useRef<HTMLButtonElement>(null)
   const [hasFled, setHasFled] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(
@@ -36,6 +40,7 @@ export default function FleeingButton() {
   )
 
   const flee = useCallback(() => {
+    onAttempt?.()
     const el = btnRef.current
     if (!el) return
 
@@ -43,7 +48,7 @@ export default function FleeingButton() {
     const next = randomPosition(rect.width, rect.height)
     setHasFled(true)
     setPosition(next)
-  }, [])
+  }, [onAttempt])
 
   const handleClick = (e: React.MouseEvent) => {
     e.preventDefault()

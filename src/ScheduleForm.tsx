@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10)
@@ -15,11 +15,22 @@ export default function ScheduleForm({
 }: ScheduleFormProps) {
   const [date, setDate] = useState('')
   const [error, setError] = useState('')
+  const dateInputRef = useRef<HTMLInputElement>(null)
+
+  function openDatePicker() {
+    const input = dateInputRef.current
+    if (!input || isSending) return
+    try {
+      input.showPicker?.()
+    } catch {
+      // Fallback for browsers that disallow or do not support showPicker()
+    }
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!date) {
-      setError('Wybierz datę wesela!')
+      setError('Please pick a date first!')
       return
     }
     setError('')
@@ -27,18 +38,23 @@ export default function ScheduleForm({
   }
 
   return (
-    <div className="schedule-form wedding-date-step">
-      <p className="invite-text text-center wedding-date-title">
-        To kiedy wesele? 💒💍
+    <div className="schedule-form date-step">
+      <p className="invite-text text-center date-title">
+        When are you free?
+      </p>
+      <p className="date-subtitle">
+        Pick a day that works for our date.
       </p>
 
-      <form onSubmit={handleSubmit} className="wedding-date-form">
+      <form onSubmit={handleSubmit} className="date-form">
         <label className="form-field">
           <input
+            ref={dateInputRef}
             type="date"
-            className="form-input wedding-date-input"
+            className="form-input date-input"
             min={todayIso()}
             value={date}
+            onClick={openDatePicker}
             onChange={(e) => {
               setDate(e.target.value)
               setError('')
@@ -52,13 +68,12 @@ export default function ScheduleForm({
 
         <button
           type="submit"
-          className="btn btn-tak btn-wedding-date"
+          className="btn btn-primary btn-date-confirm"
           disabled={!date || isSending}
         >
-          {isSending ? 'Zapisywanie terminu... 💕' : 'Zatwierdź i lecimy dalej 💕'}
+          {isSending ? 'Saving date...' : 'Lock it in'}
         </button>
       </form>
     </div>
   )
 }
-

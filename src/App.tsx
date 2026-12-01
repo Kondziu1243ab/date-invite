@@ -1,79 +1,86 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import FleeingButton from './FleeingButton'
 import ScheduleForm from './ScheduleForm'
-import VeilGame, { PICNIC_ITEMS, type PicnicItemKey, type VeilGameResult, type WeddingPlan } from './VeilGame'
-import { VENUE_DETAILS, CROWN_DETAILS, MUSIC_DETAILS, DRINK_DETAILS } from './WeddingPlannerModal'
-import InstagramForm from './InstagramForm'
-import { notifyWeddingDateSelected, notifyInstagramSubmitted } from './notifyNtfy'
-import { inviteName } from './config'
+import ClimbGame, {
+  DIFFICULTY_CONFIGS,
+  type ClimbGameResult,
+  type Difficulty,
+} from './ClimbGame'
+import {
+  notifyFirstButton,
+  notifyDateSelected,
+  notifyBiomeReached,
+  notifyClimbCompleted,
+} from './notifyNtfy'
 import './App.css'
 
-const CAT_GIF_URL = '/krolik.gif'
+const BUNNY_GIF_URL = '/krolik.gif'
 
-type Step = 'invite' | 'date' | 'veil' | 'instagram' | 'success'
+type Step = 'invite' | 'date' | 'game-intro' | 'climb' | 'success'
 
 export default function App() {
   const [step, setStep] = useState<Step>('invite')
   const [selectedDate, setSelectedDate] = useState('')
   const [isSendingDate, setIsSendingDate] = useState(false)
-  const [collectedItems, setCollectedItems] = useState<PicnicItemKey[]>([])
-  const [weddingPlan, setWeddingPlan] = useState<WeddingPlan | null>(null)
-  const [instagramHandle, setInstagramHandle] = useState('')
+  const [difficulty, setDifficulty] = useState<Difficulty>('chill')
+  const [collectedStars, setCollectedStars] = useState(0)
+  const firstChoiceSentRef = useRef(false)
+
+  function handleFirstChoice(choice: 'Yes' | 'Let me think') {
+    if (firstChoiceSentRef.current) return
+    firstChoiceSentRef.current = true
+    void notifyFirstButton(choice)
+  }
 
   async function handleDateScheduled(date: string) {
     setSelectedDate(date)
     setIsSendingDate(true)
     try {
-      await notifyWeddingDateSelected(date)
+      await notifyDateSelected(date)
     } finally {
       setIsSendingDate(false)
-      setStep('veil')
+      setStep('game-intro')
     }
   }
 
-  function handleVeilComplete(result: VeilGameResult) {
-    setCollectedItems(result.picnicItems)
-    setWeddingPlan(result.weddingPlan)
-    setStep('instagram')
+  function handleBiomeReached(stage: 2 | 3) {
+    void notifyBiomeReached(stage)
   }
 
-  async function handleInstagramComplete(instagram: string) {
-    setInstagramHandle(instagram)
-    const itemNames = collectedItems.map(
-      (key) => PICNIC_ITEMS.find((i) => i.id === key)?.name ?? key,
-    )
-    await notifyInstagramSubmitted(instagram, selectedDate, itemNames, weddingPlan ?? undefined)
+  function handleClimbComplete(result: ClimbGameResult) {
+    setCollectedStars(result.stars)
     setStep('success')
+    void notifyClimbCompleted(selectedDate, result.stars)
   }
 
   return (
-    <div className={`page ${step === 'veil' ? 'page-game' : ''}`}>
-      <div className={`card ${step === 'veil' ? 'card-game' : ''}`}>
-        {/* GIF króliczka na krokach invite, date i success */}
-        {step !== 'veil' && step !== 'instagram' && (
-          <img className="cat-gif" src={CAT_GIF_URL} alt="Słodkie zaproszenie" />
+    <div className={`page ${step === 'climb' ? 'page-game' : ''}`}>
+      <div className={`card ${step === 'climb' ? 'card-game' : ''}`}>
+        {step !== 'climb' && step !== 'success' && (
+          <img className="cat-gif" src={BUNNY_GIF_URL} alt="Bunny invite" />
         )}
 
-        {/* Step 1: Pytanie początkowe */}
         {step === 'invite' && (
           <>
             <p className="invite-text text-center">
-              Hej {inviteName}, wyjdziesz za mnie? 💕
+              Hey Tamara, will you go on a date with me?
             </p>
             <div className="button-row">
               <button
                 type="button"
-                className="btn btn-tak"
-                onClick={() => setStep('date')}
+                className="btn btn-primary"
+                onClick={() => {
+                  handleFirstChoice('Yes')
+                  setStep('date')
+                }}
               >
-                Tak 💕
+                Yes
               </button>
-              <FleeingButton />
+              <FleeingButton onAttempt={() => handleFirstChoice('Let me think')} />
             </div>
           </>
         )}
 
-        {/* Step 2: Kalendarz z wyborem daty i pytaniem "To kiedy wesele?" */}
         {step === 'date' && (
           <ScheduleForm
             onScheduled={handleDateScheduled}
@@ -81,38 +88,90 @@ export default function App() {
           />
         )}
 
-        {/* Step 3: Gra z welonem w weselnym klimacie */}
-        {step === 'veil' && (
-          <VeilGame onComplete={handleVeilComplete} />
+        {step === 'game-intro' && (
+          <div className="game-intro-step">
+            <h2 className="invite-text text-center">Wanna try my climbing game?</h2>
+            <p className="invite-subtext">
+              Tap left &amp; right to hop up 3 mountain biomes and reach the 1000m summit.
+            </p>
+
+            <div className="game-difficulty-selector" aria-label="Select difficulty">
+              <p className="game-difficulty-title">Choose difficulty</p>
+              <div className="game-difficulty-options" role="group" aria-label="Difficulty level">
+                {(Object.keys(DIFFICULTY_CONFIGS) as Difficulty[]).map((key) => {
+                  const config = DIFFICULTY_CONFIGS[key]
+                  const selected = difficulty === key
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`game-difficulty-btn ${selected ? 'selected' : ''}`}
+                      onClick={() => setDifficulty(key)}
+                      aria-pressed={selected}
+                    >
+                      <span className="game-difficulty-emoji" aria-hidden="true">{config.emoji}</span>
+                      <span className="game-difficulty-label">{config.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="game-difficulty-selected-description" aria-live="polite">
+                <span className="game-difficulty-selected-icon" aria-hidden="true">
+                  {DIFFICULTY_CONFIGS[difficulty].emoji}
+                </span>
+                <span>{DIFFICULTY_CONFIGS[difficulty].description}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-intro-start"
+              onClick={() => setStep('climb')}
+            >
+              Start
+            </button>
+          </div>
         )}
 
-        {/* Step 4: Formularz Instagrama z animacją koperty */}
-        {step === 'instagram' && (
-          <InstagramForm onComplete={handleInstagramComplete} />
+        {step === 'climb' && (
+          <ClimbGame
+            initialDifficulty={difficulty}
+            onBiomeReached={handleBiomeReached}
+            onComplete={handleClimbComplete}
+          />
         )}
 
-        {/* Step 5: Finalny ekran z potwierdzeniem */}
         {step === 'success' && (
-          <div className="final-celebration-screen">
-            <h1 className="final-message-title">Do zobaczenia na insta :p 💕</h1>
+          <div className="prodigy-screen">
+            <div className="prodigy-stage" aria-hidden="true">
+              <span className="prodigy-spark s1">✦</span>
+              <span className="prodigy-spark s2">✧</span>
+              <span className="prodigy-spark s3">✦</span>
+              <span className="prodigy-spark s4">✧</span>
+              <svg viewBox="0 0 180 105" className="prodigy-peak-svg">
+                <path d="M 10 95 L 65 34 L 118 95 Z" fill="#89a395" />
+                <path d="M 48 95 L 95 24 L 165 95 Z" fill="#2f5d50" />
+                <path d="M 95 24 L 78 48 L 89 45 L 96 52 L 104 45 L 112 49 Z" fill="#fcfbf8" />
+                <line x1="95" y1="24" x2="95" y2="5" stroke="#1e2426" strokeWidth="2.5" strokeLinecap="round" />
+                <path d="M 95 6 L 122 12 L 95 19 Z" fill="#c87d4b" className="prodigy-flag" />
+              </svg>
+            </div>
+
+            <span className="prodigy-badge-chip">⛰️ 1000m Summit Reached</span>
+            <h1 className="prodigy-title">You are indeed climbing prodigy</h1>
+            <p className="prodigy-subtitle">
+              Every peak cleared — looking forward to our date!
+            </p>
+
             <div className="final-details">
               {selectedDate && (
-                <span className="final-date-tag">💒 Data wesela: {selectedDate}</span>
+                <span className="final-date-tag">📅 Date: {selectedDate}</span>
               )}
-              {instagramHandle && (
-                <span className="final-insta-tag">📸 {instagramHandle}</span>
-              )}
-              {weddingPlan && (
-                <div className="final-plan-summary">
-                  <span className="final-plan-heading">Twój wymarzony plan wesela:</span>
-                  <div className="final-plan-badges">
-                    <span className="final-plan-badge">{VENUE_DETAILS[weddingPlan.venue].emoji} {VENUE_DETAILS[weddingPlan.venue].label}</span>
-                    <span className="final-plan-badge">{CROWN_DETAILS[weddingPlan.crown].emoji} {CROWN_DETAILS[weddingPlan.crown].label}</span>
-                    <span className="final-plan-badge">{MUSIC_DETAILS[weddingPlan.music].emoji} {MUSIC_DETAILS[weddingPlan.music].label}</span>
-                    <span className="final-plan-badge">{DRINK_DETAILS[weddingPlan.drink].emoji} {DRINK_DETAILS[weddingPlan.drink].label}</span>
-                  </div>
-                </div>
-              )}
+
+              <div className="final-stats-row">
+                <span className="final-stat-pill">★ {collectedStars} trail stars</span>
+              </div>
             </div>
           </div>
         )}
@@ -120,4 +179,3 @@ export default function App() {
     </div>
   )
 }
-
