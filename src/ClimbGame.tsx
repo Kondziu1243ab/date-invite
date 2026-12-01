@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Application, Container, Graphics, Rectangle, type Ticker } from 'pixi.js'
+import { Application, Rectangle, type Ticker } from 'pixi.js'
+import {
+  ClimbScene,
+  createMetrics,
+  type BiomeId,
+  type EntityKind,
+  type Metrics,
+  type VisualEntity,
+} from './game/graphics'
 
 export type ClimbGameResult = {
   stars: number
@@ -18,9 +26,6 @@ type ClimbGameProps = {
 }
 
 type GameState = 'stage_intro' | 'playing' | 'paused' | 'gameover' | 'victory'
-type BiomeId = 'mallorca' | 'alpine' | 'summit'
-type EntityKind = 'hazard' | 'star' | 'heart'
-type Metrics = { width: number; height: number; xScale: number; yScale: number; unit: number }
 
 type StageBriefing = {
   badge: string
@@ -66,43 +71,13 @@ const STAGE_BRIEFINGS: Record<BiomeId, StageBriefing> = {
   },
 }
 
-type Entity = {
-  view: Container
-  graphics: Graphics
-  kind: EntityKind
-  hazardVariant?: 'bat' | 'meteor'
-  x: number
-  y: number
-  vx: number
-  vy: number
-  radius: number
-  spin: number
-  active: boolean
-}
-
-type ChalkPuff = {
-  view: Graphics
-  x: number
-  y: number
-  vx: number
-  vy: number
-  life: number
-  maxLife: number
-  active: boolean
-  tint?: number
-}
-
-type WallSegment = {
-  view: Graphics
-  y: number
-}
-
 type SlipSequence = {
   phase: 'freeze' | 'falling' | 'splash_pause'
   timerMs: number
   startX: number
   startY: number
   seaTargetY: number
+  rotation: number
   savedLastHeart: boolean
 }
 
@@ -216,346 +191,6 @@ const biomeAt = (elapsed: number, diff: Difficulty) => {
   return biomes.find((biome) => elapsed < biome.until) ?? biomes[biomes.length - 1]
 }
 
-const createMetrics = (width: number, height: number): Metrics => ({
-  width,
-  height,
-  xScale: Math.max(width / 340, 0.72),
-  yScale: Math.max(height / 520, 0.72),
-  unit: Math.max(Math.min(width / 340, height / 520), 0.72),
-})
-
-function drawClimber(
-  view: Graphics,
-  size: number,
-  biome: BiomeId,
-  armPose: -1 | 1,
-): void {
-  view.clear()
-  const u = size / 64
-
-  // Climbing backpack behind torso
-  view.roundRect(-14 * u, -8 * u, 28 * u, 24 * u, 7 * u)
-    .fill(biome === 'summit' ? 0xc87d4b : biome === 'mallorca' ? 0x2a7b88 : 0x3b6e5f)
-    .stroke({ width: 1.5 * u, color: 0x1e2426 })
-
-  // Trailing sage scarf in Twilight Summit
-  if (biome === 'summit') {
-    view.moveTo(-6 * u, -9 * u)
-      .quadraticCurveTo(-20 * u, -2 * u, -24 * u, 10 * u)
-      .quadraticCurveTo(-15 * u, 12 * u, -8 * u, -3 * u)
-      .closePath()
-      .fill(0x528273)
-      .stroke({ width: 1.2 * u, color: 0x1e2426 })
-  }
-
-  // Legs / hiking boots
-  view.roundRect(-9 * u, 13 * u, 7 * u, 11 * u, 3 * u).fill(0x2f373a)
-  view.roundRect(2 * u, 13 * u, 7 * u, 11 * u, 3 * u).fill(0x2f373a)
-  view.roundRect(-10 * u, 21 * u, 8 * u, 5 * u, 2.5 * u).fill(0x6d4c3d)
-  view.roundRect(2 * u, 21 * u, 8 * u, 5 * u, 2.5 * u).fill(0x6d4c3d)
-
-  // Torso jacket
-  const jacketColor =
-    biome === 'summit' ? 0x2f5d50 : biome === 'alpine' ? 0x456982 : 0xd98a4e
-
-  view.roundRect(-11 * u, -10 * u, 22 * u, 25 * u, 8 * u)
-    .fill(jacketColor)
-    .stroke({ width: 1.6 * u, color: 0x1e2426 })
-
-  // Climbing harness belt
-  view.rect(-11 * u, 8 * u, 22 * u, 3.5 * u).fill(0x22282a)
-  view.circle(0, 9.7 * u, 2.5 * u).fill(0xd9a05b)
-
-  // Reaching arms (alternates higher reach depending on left/right hop)
-  const leftReachY = armPose === -1 ? -22 * u : -11 * u
-  const rightReachY = armPose === 1 ? -22 * u : -11 * u
-
-  view.moveTo(-10 * u, -4 * u)
-    .lineTo(-19 * u, leftReachY)
-    .stroke({ width: 4.5 * u, color: jacketColor, cap: 'round' })
-  view.circle(-19 * u, leftReachY, 3.4 * u)
-    .fill(0xf0d2b8)
-    .stroke({ width: 1.2 * u, color: 0x1e2426 })
-
-  view.moveTo(10 * u, -4 * u)
-    .lineTo(19 * u, rightReachY)
-    .stroke({ width: 4.5 * u, color: jacketColor, cap: 'round' })
-  view.circle(19 * u, rightReachY, 3.4 * u)
-    .fill(0xf0d2b8)
-    .stroke({ width: 1.2 * u, color: 0x1e2426 })
-
-  // Head
-  view.circle(0, -19 * u, 10.5 * u)
-    .fill(0xf5dcc6)
-    .stroke({ width: 1.6 * u, color: 0x1e2426 })
-
-  view.circle(-3.8 * u, -19.5 * u, 1.6 * u).fill(0x1e2426)
-  view.circle(3.8 * u, -19.5 * u, 1.6 * u).fill(0x1e2426)
-
-  // Confident grin
-  view.moveTo(-3 * u, -15 * u)
-    .quadraticCurveTo(0, -13 * u, 3 * u, -15 * u)
-    .stroke({ width: 1.5 * u, color: 0x1e2426, cap: 'round' })
-
-  // Headwear
-  if (biome === 'summit') {
-    view.arc(0, -21 * u, 11 * u, Math.PI, Math.PI * 2)
-      .fill(0x3a6b5c)
-      .stroke({ width: 1.4 * u, color: 0x1e2426 })
-    view.roundRect(-11 * u, -23 * u, 22 * u, 4.5 * u, 2.2 * u)
-      .fill(0x2b5044)
-      .stroke({ width: 1.2 * u, color: 0x1e2426 })
-    view.circle(0, -33 * u, 3.5 * u)
-      .fill(0xe8e5dd)
-      .stroke({ width: 1.2 * u, color: 0x1e2426 })
-  } else {
-    const helmetColor = biome === 'alpine' ? 0xd9e4ec : 0xf4ede0
-    view.arc(0, -21 * u, 11.4 * u, Math.PI, Math.PI * 2)
-      .fill(helmetColor)
-      .stroke({ width: 1.5 * u, color: 0x1e2426 })
-    if (biome === 'alpine') {
-      view.roundRect(-3.5 * u, -27.5 * u, 7 * u, 4 * u, 1.5 * u)
-        .fill(0x374151)
-        .stroke({ width: 1 * u, color: 0x1e2426 })
-      view.circle(0, -25.5 * u, 1.4 * u).fill(0xfef08a)
-    } else {
-      // Sunlit Mallorca climbing helmet vent stripe
-      view.roundRect(-4 * u, -29 * u, 8 * u, 2.8 * u, 1.4 * u).fill(0x2a9d8f)
-    }
-  }
-}
-
-function drawSea(view: Graphics, metrics: Metrics): void {
-  view.clear()
-  const { width, height, unit } = metrics
-  const waterH = height * 0.42
-
-  // Main Mediterranean turquoise body
-  view.rect(-20, 8 * unit, width + 40, waterH).fill(0x218696)
-  // Deeper blue lower band
-  view.rect(-20, waterH * 0.45, width + 40, waterH * 0.55).fill({ color: 0x175f70, alpha: 0.72 })
-
-  // Wavy crest & sunlit foam line
-  view.moveTo(-20, 12 * unit)
-  const waves = 7
-  const segW = (width + 40) / waves
-  for (let i = 0; i < waves; i += 1) {
-    const sx = -20 + i * segW
-    view.quadraticCurveTo(sx + segW * 0.25, 0, sx + segW * 0.5, 9 * unit)
-    view.quadraticCurveTo(sx + segW * 0.75, 17 * unit, sx + segW, 9 * unit)
-  }
-  view.lineTo(width + 20, 26 * unit)
-    .lineTo(-20, 26 * unit)
-    .closePath()
-    .fill(0x45b5c4)
-
-  // Foam highlights
-  for (let i = 0; i < waves; i += 1) {
-    const sx = -10 + i * segW
-    view.roundRect(sx + segW * 0.15, 22 * unit + (i % 2) * 14 * unit, segW * 0.42, 3 * unit, 1.5 * unit)
-      .fill({ color: 0xe6f7fa, alpha: 0.48 })
-  }
-}
-
-function drawWallSegment(view: Graphics, metrics: Metrics, biome: BiomeId, stepHeight: number): void {
-  view.clear()
-  const wallW = 19 * metrics.xScale
-
-  const rockMain =
-    biome === 'mallorca' ? 0xcab595 : biome === 'alpine' ? 0x6c7d8c : 0x3b4452
-  const rockEdge =
-    biome === 'mallorca' ? 0x9b8362 : biome === 'alpine' ? 0x4c5a67 : 0x262d38
-  const accent =
-    biome === 'mallorca' ? 0x6d8c69 : biome === 'alpine' ? 0xd9e8f5 : 0xd49b4b
-
-  view.poly([
-    0, 0,
-    wallW, 0,
-    wallW + 5 * metrics.xScale, stepHeight * 0.35,
-    wallW - 2 * metrics.xScale, stepHeight * 0.7,
-    wallW, stepHeight,
-    0, stepHeight,
-  ], true)
-    .fill(rockMain)
-    .stroke({ width: 1.5, color: rockEdge })
-
-  view.poly([
-    metrics.width, 0,
-    metrics.width - wallW, 0,
-    metrics.width - wallW - 4 * metrics.xScale, stepHeight * 0.42,
-    metrics.width - wallW + 2 * metrics.xScale, stepHeight * 0.78,
-    metrics.width - wallW, stepHeight,
-    metrics.width, stepHeight,
-  ], true)
-    .fill(rockMain)
-    .stroke({ width: 1.5, color: rockEdge })
-
-  view.roundRect(wallW - 4 * metrics.xScale, stepHeight * 0.28, 7 * metrics.xScale, 5 * metrics.yScale, 2.5)
-    .fill(accent)
-  view.roundRect(metrics.width - wallW - 3 * metrics.xScale, stepHeight * 0.65, 7 * metrics.xScale, 5 * metrics.yScale, 2.5)
-    .fill(accent)
-
-  view.moveTo(4 * metrics.xScale, stepHeight * 0.5)
-    .lineTo(wallW - 4 * metrics.xScale, stepHeight * 0.56)
-    .stroke({ width: 1.2, color: rockEdge, alpha: 0.6 })
-  view.moveTo(metrics.width - 4 * metrics.xScale, stepHeight * 0.2)
-    .lineTo(metrics.width - wallW + 4 * metrics.xScale, stepHeight * 0.25)
-    .stroke({ width: 1.2, color: rockEdge, alpha: 0.6 })
-}
-
-function drawEntity(entity: Entity, biome: BiomeId, unit: number): void {
-  const { graphics } = entity
-  graphics.clear()
-
-  if (entity.kind === 'star') {
-    entity.radius = 11 * unit
-    graphics.star(0, 0, 4, entity.radius, entity.radius * 0.45, 0)
-      .fill(0xf3c669)
-      .stroke({ width: 1.4 * unit, color: 0xb47926 })
-    graphics.circle(0, 0, entity.radius * 0.25).fill(0xffffff)
-    return
-  }
-
-  if (entity.kind === 'heart') {
-    entity.radius = 14 * unit
-    const r = entity.radius
-    graphics.circle(-r * 0.45, -r * 0.2, r * 0.55).fill(0xc9514d)
-      .circle(r * 0.45, -r * 0.2, r * 0.55).fill(0xc9514d)
-      .poly([-r, 0, r, 0, 0, r * 1.18], true).fill(0xc9514d)
-    graphics.circle(-r * 0.35, -r * 0.35, r * 0.16).fill({ color: 0xffffff, alpha: 0.72 })
-    return
-  }
-
-  if (biome === 'summit') {
-    if (entity.hazardVariant === 'bat') {
-      // Sleek twilight bat gliding horizontally
-      entity.radius = 13 * unit
-      const u = unit
-      // Curved wings
-      graphics.moveTo(-22 * u, -4 * u)
-        .quadraticCurveTo(-13 * u, -13 * u, -4 * u, -2 * u)
-        .quadraticCurveTo(-11 * u, 6 * u, -18 * u, 3 * u)
-        .closePath()
-        .fill(0x3a354d)
-        .stroke({ width: 1.2 * u, color: 0x1e1b29 })
-      graphics.moveTo(22 * u, -4 * u)
-        .quadraticCurveTo(13 * u, -13 * u, 4 * u, -2 * u)
-        .quadraticCurveTo(11 * u, 6 * u, 18 * u, 3 * u)
-        .closePath()
-        .fill(0x3a354d)
-        .stroke({ width: 1.2 * u, color: 0x1e1b29 })
-      // Cute body & pointed ears
-      graphics.poly([-4.5 * u, -5 * u, -6 * u, -12 * u, -1 * u, -7 * u], true).fill(0x4b4463)
-      graphics.poly([4.5 * u, -5 * u, 6 * u, -12 * u, 1 * u, -7 * u], true).fill(0x4b4463)
-      graphics.ellipse(0, 0, 6.5 * u, 8.5 * u)
-        .fill(0x4b4463)
-        .stroke({ width: 1.2 * u, color: 0x1e1b29 })
-      // Glowing twilight eyes
-      graphics.circle(-2.3 * u, -2 * u, 1.5 * u).fill(0xfde68a)
-      graphics.circle(2.3 * u, -2 * u, 1.5 * u).fill(0xfde68a)
-      return
-    }
-
-    // Pretty glowing falling meteor with layered comet tail (trail points toward -Y)
-    entity.radius = 14 * unit
-    const u = unit
-    // Outer warm amber-rose comet tail
-    graphics.moveTo(-9 * u, -2 * u)
-      .quadraticCurveTo(-4 * u, -26 * u, 0, -40 * u)
-      .quadraticCurveTo(4 * u, -26 * u, 9 * u, -2 * u)
-      .closePath()
-      .fill({ color: 0xf4a261, alpha: 0.42 })
-    // Inner golden shimmer tail
-    graphics.moveTo(-5.5 * u, 0)
-      .quadraticCurveTo(-2 * u, -18 * u, 0, -30 * u)
-      .quadraticCurveTo(2 * u, -18 * u, 5.5 * u, 0)
-      .closePath()
-      .fill({ color: 0xfde68a, alpha: 0.72 })
-    // Luminous halo & faceted star-crystal core
-    graphics.circle(0, 2 * u, 13 * u).fill({ color: 0xfbbf24, alpha: 0.28 })
-    graphics.poly([
-      0, 12 * u,
-      9.5 * u, 3 * u,
-      7 * u, -7 * u,
-      -7 * u, -7 * u,
-      -9.5 * u, 3 * u,
-    ], true)
-      .fill(0xe76f51)
-      .stroke({ width: 1.4 * u, color: 0xfef3c7 })
-    graphics.circle(-2 * u, 1.5 * u, 3.6 * u).fill(0xfef3c7)
-  } else if (biome === 'alpine') {
-    entity.radius = 18 * unit
-    const r = entity.radius
-    graphics.poly([-r * 0.65, -r * 0.8, r * 0.65, -r * 0.8, 0, r * 1.05], true)
-      .fill(0xb8dcf0)
-      .stroke({ width: 1.5 * unit, color: 0x4f7896 })
-    graphics.poly([-r * 0.28, -r * 0.65, r * 0.28, -r * 0.65, 0, r * 0.5], true).fill(0xeef8ff)
-  } else {
-    // Mallorca loose warm limestone boulder
-    entity.radius = 16 * unit
-    const r = entity.radius
-    graphics.poly([
-      -r * 0.72, -r * 0.38,
-      0, -r * 0.9,
-      r * 0.8, -r * 0.32,
-      r * 0.7, r * 0.62,
-      -r * 0.22, r * 0.86,
-      -r * 0.88, r * 0.34,
-    ], true)
-      .fill(0xb59e7d)
-      .stroke({ width: 1.5 * unit, color: 0x705d44 })
-    graphics.moveTo(-r * 0.3, -r * 0.22)
-      .lineTo(r * 0.25, r * 0.18)
-      .stroke({ width: 1.5 * unit, color: 0xdccbb0 })
-  }
-}
-
-function drawBackdrop(view: Graphics, metrics: Metrics, biome: BiomeId): void {
-  view.clear()
-  const { width, height, unit } = metrics
-
-  if (biome === 'mallorca') {
-    // Sunny Mediterranean sky fading from crisp azure top to warm coastal haze
-    view.rect(0, 0, width, height * 0.5).fill(0xdbeefa)
-    view.rect(0, height * 0.5, width, height * 0.5).fill(0xeef4f2)
-    // Soft sun glow
-    view.circle(width * 0.76, height * 0.18, 26 * unit).fill({ color: 0xfef3c7, alpha: 0.85 })
-    view.circle(width * 0.76, height * 0.18, 46 * unit).fill({ color: 0xfde68a, alpha: 0.25 })
-    // Gentle Mediterranean clouds
-    view.roundRect(width * 0.14, height * 0.26, width * 0.34, 15 * unit, 7.5 * unit).fill({ color: 0xffffff, alpha: 0.65 })
-    view.roundRect(width * 0.48, height * 0.4, width * 0.28, 13 * unit, 6.5 * unit).fill({ color: 0xffffff, alpha: 0.52 })
-    return
-  }
-
-  if (biome === 'alpine') {
-    view.rect(0, 0, width, height * 0.45).fill(0xe5eef6)
-    view.rect(0, height * 0.45, width, height * 0.55).fill(0xd0e0ee)
-    view.poly([
-      0, height * 0.68,
-      width * 0.22, height * 0.48,
-      width * 0.48, height * 0.62,
-      width * 0.74, height * 0.44,
-      width, height * 0.62,
-      width, height,
-      0, height,
-    ], true).fill({ color: 0x9eb8cf, alpha: 0.45 })
-    view.roundRect(width * 0.1, height * 0.22, width * 0.36, 18 * unit, 9 * unit).fill({ color: 0xffffff, alpha: 0.48 })
-    view.roundRect(width * 0.54, height * 0.34, width * 0.32, 16 * unit, 8 * unit).fill({ color: 0xffffff, alpha: 0.42 })
-    return
-  }
-
-  // Twilight Summit dusk horizon & starry sky
-  view.rect(0, 0, width, height * 0.42).fill(0x232d3b)
-  view.rect(0, height * 0.42, width, height * 0.34).fill(0x3a4354)
-  view.rect(0, height * 0.76, width, height * 0.24).fill(0x6e5148)
-  view.circle(width * 0.5, height * 0.74, 44 * unit).fill({ color: 0xf59e0b, alpha: 0.18 })
-  for (let i = 0; i <= 5; i += 1) {
-    const lx = (width / 5) * i
-    view.circle(lx, 14 * unit, 3.6 * unit).fill({ color: 0xfde68a, alpha: 0.85 })
-    view.circle(lx, 14 * unit, 9 * unit).fill({ color: 0xfbbf24, alpha: 0.18 })
-  }
-}
-
 export default function ClimbGame({
   initialDifficulty = 'chill',
   onBiomeReached,
@@ -584,7 +219,6 @@ export default function ClimbGame({
   const [biome, setBiome] = useState<BiomeId>('mallorca')
   const [progress, setProgress] = useState(0)
   const [altitude, setAltitude] = useState(0)
-  const [isDizzy, setIsDizzy] = useState(false)
   const [isSlipping, setIsSlipping] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [eventBanner, setEventBanner] = useState<EventBanner | null>(null)
@@ -607,28 +241,13 @@ export default function ClimbGame({
     if (!host) return
     let disposed = false
     let app: Application | null = null
+    let scene: ClimbScene | null = null
     let finishTimer: number | null = null
     let introGuardTimer: number | null = null
     let resizeObserver: ResizeObserver | null = null
     let tickerUpdate: ((ticker: Ticker) => void) | null = null
 
-    const playerView = new Graphics()
-    const dizzyStarsView = new Graphics()
-    const backdrop = new Graphics()
-    const particleLayer = new Container()
-    const wallLayer = new Container()
-    const seaView = new Graphics()
-    const chalkLayer = new Container()
-    const itemLayer = new Container()
-    const hazardLayer = new Container()
-    const playerLayer = new Container()
-
-    const particles: Graphics[] = []
-    const wallSegments: WallSegment[] = []
-    const entities: Entity[] = []
-    const entityPool: Entity[] = []
-    const chalkPuffs: ChalkPuff[] = []
-    const chalkPool: ChalkPuff[] = []
+    const entities: VisualEntity[] = []
 
     const initDiff = difficultyRef.current
     const initCfg = DIFFICULTY_CONFIGS[initDiff]
@@ -698,7 +317,6 @@ export default function ClimbGame({
       setStageIntroBiome(runtime.stageIntroBiome)
       setProgress(Math.floor(ratio * 100))
       setAltitude(Math.round(ratio * 1000))
-      setIsDizzy(runtime.dizzyRemainingMs > 0)
       setIsSlipping(runtime.slipSequence !== null)
       setGameState(runtime.state)
       setToast(runtime.message)
@@ -723,179 +341,61 @@ export default function ClimbGame({
       syncHud(true)
     }
 
-    const rebuildWalls = () => {
-      const m = runtime.metrics
-      const stepH = Math.max(84, Math.round(96 * m.yScale))
-      const needed = Math.ceil(m.height / stepH) + 2
-      while (wallSegments.length < needed) {
-        const g = new Graphics()
-        wallLayer.addChild(g)
-        wallSegments.push({ view: g, y: 0 })
-      }
-      wallSegments.forEach((seg, idx) => {
-        seg.view.visible = idx < needed
-        if (idx < needed) {
-          seg.y = (idx - 1) * stepH
-          seg.view.y = seg.y
-          drawWallSegment(seg.view, m, runtime.biome, stepH)
-        }
-      })
-    }
-
-    const spawnPuffs = (x: number, y: number, count: number, spreadVx: number, upVy: number, tint = 0xfcfbf8) => {
-      for (let i = 0; i < count; i += 1) {
-        let puff = chalkPool.pop()
-        if (!puff) {
-          const g = new Graphics().circle(0, 0, 3.4).fill(0xffffff)
-          chalkLayer.addChild(g)
-          puff = { view: g, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 0.4, active: false }
-        }
-        puff.active = true
-        puff.x = x + (Math.random() - 0.5) * 18 * runtime.metrics.unit
-        puff.y = y + (Math.random() - 0.5) * 8 * runtime.metrics.unit
-        puff.vx = (Math.random() - 0.5) * spreadVx * runtime.metrics.xScale
-        puff.vy = (upVy + (Math.random() - 0.5) * 70) * runtime.metrics.yScale
-        puff.life = 0
-        puff.maxLife = 0.38 + Math.random() * 0.25
-        puff.view.tint = tint
-        puff.view.visible = true
-        puff.view.scale.set(1)
-        puff.view.alpha = 0.9
-        puff.view.position.set(puff.x, puff.y)
-        chalkPuffs.push(puff)
-      }
-    }
-
-    const spawnChalk = (x: number, y: number, direction: -1 | 1) => {
-      for (let i = 0; i < 4; i += 1) {
-        let puff = chalkPool.pop()
-        if (!puff) {
-          const g = new Graphics().circle(0, 0, 3.2).fill(0xffffff)
-          chalkLayer.addChild(g)
-          puff = { view: g, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 0.4, active: false }
-        }
-        puff.active = true
-        puff.x = x + (Math.random() - 0.5) * 14 * runtime.metrics.unit
-        puff.y = y + 12 * runtime.metrics.unit
-        puff.vx = (-direction * 45 + (Math.random() - 0.5) * 40) * runtime.metrics.xScale
-        puff.vy = (60 + Math.random() * 65) * runtime.metrics.yScale
-        puff.life = 0
-        puff.maxLife = 0.34 + Math.random() * 0.16
-        puff.view.tint = 0xfcfbf8
-        puff.view.visible = true
-        puff.view.scale.set(1)
-        puff.view.alpha = 0.8
-        puff.view.position.set(puff.x, puff.y)
-        chalkPuffs.push(puff)
-      }
-    }
-
-    const updateChalkAndSplash = (delta: number, scrollDeltaY: number) => {
-      const seconds = delta / 1000
-      for (let i = chalkPuffs.length - 1; i >= 0; i -= 1) {
-        const puff = chalkPuffs[i]
-        puff.life += seconds
-        if (puff.life >= puff.maxLife) {
-          puff.active = false
-          puff.view.visible = false
-          chalkPool.push(puff)
-          chalkPuffs.splice(i, 1)
-          continue
-        }
-        const progressRatio = puff.life / puff.maxLife
-        puff.vy += 320 * runtime.metrics.yScale * seconds * (puff.view.tint === 0xfcfbf8 ? 0.15 : 1)
-        puff.x += puff.vx * seconds
-        puff.y += puff.vy * seconds + scrollDeltaY * 0.6
-        puff.view.position.set(puff.x, puff.y)
-        puff.view.scale.set(1 + progressRatio * 0.8)
-        puff.view.alpha = 0.85 * (1 - progressRatio)
-      }
-    }
-
-    const recycle = (entity: Entity) => {
-      entity.active = false
-      entity.view.visible = false
-      entityPool.push(entity)
-    }
-
     const recycleAll = () => {
-      while (entities.length) recycle(entities.pop()!)
-    }
-
-    const acquire = (kind: EntityKind): Entity => {
-      let entity = entityPool.pop()
-      if (!entity) {
-        const container = new Container()
-        const graphics = new Graphics()
-        container.addChild(graphics)
-        entity = {
-          view: container,
-          graphics,
-          kind,
-          x: 0,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          radius: 0,
-          spin: 0,
-          active: false,
-        }
+      while (entities.length) {
+        const entity = entities.pop()!
+        scene?.recycleEntity(entity)
       }
-      entity.kind = kind
-      entity.hazardVariant = undefined
-      entity.active = true
-      entity.view.visible = true
-      entity.view.rotation = 0
-      entity.view.scale.set(1, 1)
-      entity.view.alpha = 1
-      const layer = kind === 'hazard' ? hazardLayer : itemLayer
-      if (entity.view.parent !== layer) layer.addChild(entity.view)
-      entities.push(entity)
-      return entity
     }
 
     const spawn = (kind: EntityKind) => {
+      if (!scene) return
       const m = runtime.metrics
+
       if (kind === 'hazard' && runtime.biome === 'summit') {
         const activeHazards = entities.filter((e) => e.kind === 'hazard')
         if (activeHazards.length >= 3) return
         const hasActiveBat = activeHazards.some((e) => e.hazardVariant === 'bat')
-        const entity = acquire('hazard')
 
         if (!hasActiveBat && Math.random() < 0.42) {
           const fromLeft = Math.random() < 0.5
-          entity.hazardVariant = 'bat'
+          const entity = scene.acquireEntity('hazard', runtime.biome, 'bat', m.unit)
           entity.x = fromLeft ? -26 * m.xScale : m.width + 26 * m.xScale
           entity.y = m.height * (0.24 + Math.random() * 0.34)
           entity.vx = (fromLeft ? 1 : -1) * 92 * m.xScale
           entity.vy = 0
           entity.spin = 0
-          drawEntity(entity, runtime.biome, m.unit)
           entity.view.position.set(entity.x, entity.y)
+          entities.push(entity)
           return
         }
 
         const margin = 40 * m.xScale
-        entity.hazardVariant = 'meteor'
+        const entity = scene.acquireEntity('hazard', runtime.biome, 'meteor', m.unit)
         entity.x = margin + Math.random() * Math.max(1, m.width - margin * 2)
         entity.y = -46 * m.yScale
         entity.vx = (Math.random() - 0.5) * 46 * m.xScale
         entity.vy = 138 * m.yScale
         entity.spin = 0
-        drawEntity(entity, runtime.biome, m.unit)
         entity.view.position.set(entity.x, entity.y)
         entity.view.rotation = Math.atan2(-entity.vx, entity.vy)
+        scene.spawnTelegraph(entity.x, m.unit, 0xf59e0b)
+        entities.push(entity)
         return
       }
 
       const margin = 38 * m.xScale
-      const entity = acquire(kind)
+      const entity = scene.acquireEntity(kind, runtime.biome, undefined, m.unit)
       entity.x = margin + Math.random() * Math.max(1, m.width - margin * 2)
       entity.y = -42 * m.yScale
       entity.vx = (Math.random() - 0.5) * 32 * m.xScale
       entity.vy = (kind === 'hazard' ? 148 : 120) * m.yScale
       entity.spin = (Math.random() - 0.5) * (kind === 'hazard' ? 1.5 : 2.0)
-      drawEntity(entity, runtime.biome, m.unit)
+      entity.view.position.set(entity.x, entity.y)
+      if (kind === 'hazard') {
+        scene.spawnTelegraph(entity.x, m.unit, runtime.biome === 'alpine' ? 0x7dd3fc : 0xe5c6ae)
+      }
+      entities.push(entity)
     }
 
     const message = (next: string, duration: number) => {
@@ -904,34 +404,33 @@ export default function ClimbGame({
       syncHud(true)
     }
 
-    const updatePlayerGraphic = () => {
-      drawClimber(
-        playerView,
-        64 * runtime.metrics.unit,
-        runtime.biome,
-        runtime.player.armPose,
-      )
-    }
-
-    const drawDizzyStars = () => {
-      const u = runtime.metrics.unit
-      dizzyStarsView.clear()
-      dizzyStarsView.star(-12 * u, -38 * u, 4, 4.5 * u, 2 * u, 0).fill(0xfbbf24).stroke({ width: 1, color: 0x92400e })
-      dizzyStarsView.star(12 * u, -36 * u, 4, 3.8 * u, 1.7 * u, 0.4).fill(0xfde68a).stroke({ width: 1, color: 0x92400e })
-      dizzyStarsView.visible = false
-    }
-
-    const applyBiome = (next: BiomeId) => {
+    const applyBiome = (next: BiomeId, withFlash = false) => {
       runtime.biome = next
-      drawBackdrop(backdrop, runtime.metrics, next)
-      drawSea(seaView, runtime.metrics)
-      seaView.visible = next === 'mallorca'
-      rebuildWalls()
-      updatePlayerGraphic()
-      for (const particle of particles) {
-        particle.tint =
-          next === 'mallorca' ? 0xe0f2fe : next === 'alpine' ? 0xffffff : 0xfcd34d
-      }
+      scene?.applyBiome(next, runtime.metrics, withFlash)
+      scene?.updateSea(runtime.seaY, runtime.visualTime, next === 'mallorca')
+    }
+
+    const syncClimberVisual = (delta: number, rotationOverride?: number) => {
+      scene?.updateClimber(
+        delta,
+        {
+          x: runtime.player.x,
+          y: runtime.player.y,
+          vx: runtime.player.vx,
+          vy: runtime.player.vy,
+          armPose: runtime.player.armPose,
+          isHopping: runtime.elapsed < runtime.player.hopBoostUntil,
+          isInvulnerable: runtime.elapsed < runtime.player.invulnerableUntil,
+          isDizzy: runtime.dizzyRemainingMs > 0,
+          isSlipping: runtime.slipSequence !== null,
+          rotationOverride,
+          windX: runtime.eventWind,
+          visualTime: runtime.visualTime,
+          elapsed: runtime.elapsed,
+        },
+        runtime.metrics.unit,
+        runtime.metrics.xScale,
+      )
     }
 
     const damage = () => {
@@ -940,6 +439,7 @@ export default function ClimbGame({
       runtime.player.invulnerableUntil = runtime.elapsed + 850
       runtime.player.vy = -225 * runtime.metrics.yScale
       runtime.nextHeartAt = runtime.lives > 0 ? runtime.elapsed + 4500 : Infinity
+      scene?.triggerDamage(7.5)
       message('Watch your footing! ♥', 950)
       if (runtime.lives <= 0) runtime.state = 'gameover'
       syncHud(true)
@@ -996,12 +496,8 @@ export default function ClimbGame({
         armPose: 1,
         hopBoostUntil: 0,
       }
-      applyBiome('mallorca')
-      seaView.position.set(0, runtime.seaY)
-      playerLayer.rotation = 0
-      playerLayer.scale.set(1, 1)
-      playerLayer.alpha = 1
-      playerLayer.position.set(runtime.player.x, runtime.player.y)
+      applyBiome('mallorca', false)
+      syncClimberVisual(16)
       if (showBriefing) {
         openStageIntro('mallorca', 0)
       } else {
@@ -1042,11 +538,8 @@ export default function ClimbGame({
         armPose: 1,
         hopBoostUntil: 0,
       }
-      applyBiome('summit')
-      playerLayer.rotation = 0
-      playerLayer.scale.set(1, 1)
-      playerLayer.alpha = 1
-      playerLayer.position.set(runtime.player.x, runtime.player.y)
+      applyBiome('summit', false)
+      syncClimberVisual(16)
       message('Back at Basecamp — climb on! ⛰️', 1400)
       syncHud(true)
     }
@@ -1059,12 +552,14 @@ export default function ClimbGame({
       syncHud(true)
     }
 
-    const layout = () => {
-      if (!app) return
+    const layout = (nextWidth?: number, nextHeight?: number) => {
+      if (!app || !scene) return
+      const w = nextWidth ?? app.screen.width
+      const h = nextHeight ?? app.screen.height
       const old = runtime.metrics
       const x = old.width ? runtime.player.x / old.width : 0.5
       const y = old.height ? runtime.player.y / old.height : 0.56
-      runtime.metrics = createMetrics(Math.max(app.screen.width, 1), Math.max(app.screen.height, 1))
+      runtime.metrics = createMetrics(Math.max(w, 1), Math.max(h, 1))
       const edge = 36 * runtime.metrics.unit
       runtime.player.x = Math.min(
         Math.max(x * runtime.metrics.width, edge),
@@ -1074,12 +569,9 @@ export default function ClimbGame({
         Math.max(y * runtime.metrics.height, 58 * runtime.metrics.yScale),
         runtime.metrics.height - 34 * runtime.metrics.yScale,
       )
-      drawBackdrop(backdrop, runtime.metrics, runtime.biome)
-      drawSea(seaView, runtime.metrics)
-      drawDizzyStars()
-      rebuildWalls()
-      updatePlayerGraphic()
-      playerLayer.position.set(runtime.player.x, runtime.player.y)
+      scene.resize(runtime.biome, runtime.metrics)
+      scene.updateSea(runtime.seaY, runtime.visualTime, runtime.biome === 'mallorca')
+      syncClimberVisual(16)
       app.stage.hitArea = new Rectangle(0, 0, runtime.metrics.width, runtime.metrics.height)
     }
 
@@ -1096,16 +588,20 @@ export default function ClimbGame({
       player.x += player.vx * seconds
       player.y += player.vy * seconds
 
-      const wallW = 19 * m.xScale
+      const wallW = 20 * m.xScale
       const edge = wallW + 18 * m.unit
       if (player.x < edge) {
         player.x = edge
         player.vx = Math.abs(player.vx) * 0.42 + 65 * m.xScale
+        scene?.spawnChalk(edge - 8 * m.unit, player.y, -1)
+        scene?.addShake(2.5)
         if (DIFFICULTY_CONFIGS[runtime.difficulty].sideDamage) damage()
       }
       if (player.x > m.width - edge) {
         player.x = m.width - edge
         player.vx = -Math.abs(player.vx) * 0.42 - 65 * m.xScale
+        scene?.spawnChalk(m.width - edge + 8 * m.unit, player.y, 1)
+        scene?.addShake(2.5)
         if (DIFFICULTY_CONFIGS[runtime.difficulty].sideDamage) damage()
       }
       if (player.y < 42 * m.yScale) {
@@ -1118,51 +614,7 @@ export default function ClimbGame({
         damage()
       }
 
-      playerLayer.position.set(player.x, player.y)
-      playerLayer.rotation = Math.max(-0.24, Math.min(0.24, player.vx / (650 * m.xScale)))
-      const squash = runtime.elapsed < player.hopBoostUntil ? 1.07 : 1
-      playerLayer.scale.set(1 / squash, squash)
-      playerLayer.alpha =
-        runtime.elapsed < player.invulnerableUntil && Math.floor(runtime.elapsed / 90) % 2 === 0 ? 0.32 : 1
-
-      if (runtime.dizzyRemainingMs > 0) {
-        dizzyStarsView.visible = true
-        dizzyStarsView.position.set(Math.sin(runtime.visualTime * 0.008) * 6 * m.unit, Math.cos(runtime.visualTime * 0.008) * 2 * m.unit)
-      } else {
-        dizzyStarsView.visible = false
-      }
-    }
-
-    const scrollWallsAndParticles = (scrollSpeedY: number, delta: number) => {
-      const m = runtime.metrics
-      const seconds = delta / 1000
-      const stepH = Math.max(84, Math.round(96 * m.yScale))
-      const activeSegs = wallSegments.filter((s) => s.view.visible)
-      const totalSpan = activeSegs.length * stepH
-
-      for (const seg of activeSegs) {
-        seg.y += scrollSpeedY * seconds
-        if (seg.y > m.height + stepH * 0.4) {
-          seg.y -= totalSpan
-        } else if (seg.y < -stepH * 1.4) {
-          seg.y += totalSpan
-        }
-        seg.view.y = seg.y
-      }
-
-      for (let i = 0; i < particles.length; i += 1) {
-        const p = particles[i]
-        p.y += (scrollSpeedY * 0.32 + (i % 4) * 14 * m.yScale) * seconds
-        p.x += Math.sin(runtime.visualTime / 600 + i) * 0.35 * m.xScale
-        if (p.y > m.height + 10) {
-          p.y = -8
-          p.x = (i * 53 + runtime.visualTime / 19) % m.width
-        } else if (p.y < -12) {
-          p.y = m.height + 8
-        }
-      }
-
-      updateChalkAndSplash(delta, scrollSpeedY * seconds)
+      syncClimberVisual(delta)
     }
 
     const scrollWorld = (delta: number): number => {
@@ -1173,62 +625,71 @@ export default function ClimbGame({
           ? (m.height * 0.46 - runtime.player.y) * 2.1
           : 0
       const totalScrollSpeed = baseSpeed + climbBoost
-      scrollWallsAndParticles(totalScrollSpeed, delta)
+
+      scene?.updateWorld(
+        delta,
+        totalScrollSpeed,
+        runtime.visualTime,
+        runtime.eventWind,
+        runtime.dizzyRemainingMs > 0,
+      )
 
       // Update Mallorca sea position during first half of Stage 1
+      let seaVisible = false
       if (runtime.biome === 'mallorca') {
         const seaOffY = m.height + 28
         if (runtime.elapsed < runtime.seaRehideUntil) {
-          // Smoothly drop sea back down right after climbing back out of the water
           runtime.seaY = Math.min(seaOffY, runtime.seaY + 280 * m.yScale * (delta / 1000))
-          seaView.visible = runtime.seaY < seaOffY
+          seaVisible = runtime.seaY < seaOffY
         } else if (!runtime.slipTriggered) {
           const seaProgress = Math.min(1, runtime.elapsed / (runtime.alpineStart * 0.5))
           const startY = m.height * 0.78
           runtime.seaY = startY + (seaOffY - startY) * seaProgress
-          seaView.visible = seaProgress < 1
-        } else {
-          seaView.visible = false
+          seaVisible = seaProgress < 1
         }
-        const waveBob = Math.sin(runtime.visualTime / 380) * 3 * m.unit
-        seaView.position.set(Math.sin(runtime.visualTime / 520) * 5 * m.xScale, runtime.seaY + waveBob)
-      } else {
-        seaView.visible = false
       }
+      scene?.updateSea(runtime.seaY, runtime.visualTime, seaVisible)
 
       return climbBoost
     }
 
     const moveEntities = (delta: number, climbBoost: number) => {
+      if (!scene) return
       const seconds = delta / 1000
       const m = runtime.metrics
-      const next: Entity[] = []
+      const next: VisualEntity[] = []
 
       for (const entity of entities) {
         if (entity.kind === 'hazard' && entity.hazardVariant === 'bat') {
           entity.x += entity.vx * seconds
           entity.y += Math.sin(runtime.visualTime * 0.005 + entity.x * 0.025) * 26 * m.yScale * seconds
           entity.view.position.set(entity.x, entity.y)
-          entity.view.scale.y = 0.88 + Math.sin(runtime.visualTime * 0.018 + entity.x * 0.04) * 0.16
-          entity.view.rotation = Math.sin(runtime.visualTime * 0.006) * 0.06
         } else if (entity.kind === 'hazard' && entity.hazardVariant === 'meteor') {
           entity.x += (entity.vx + runtime.eventWind * 0.15) * seconds
           entity.y += (entity.vy + climbBoost * 0.44) * seconds
           entity.view.position.set(entity.x, entity.y)
           entity.view.rotation = Math.atan2(-(entity.vx + runtime.eventWind * 0.15), entity.vy + climbBoost * 0.44)
+          if (Math.random() < seconds * 14) {
+            scene.spawnTrailMote(entity.x, entity.y - 10 * m.unit, 0xfbbf24)
+          }
         } else {
           entity.x += (entity.vx + runtime.eventWind * (entity.kind === 'hazard' ? 0.22 : 0.08)) * seconds
           entity.y += (entity.vy + climbBoost * 0.48) * seconds
           entity.view.position.set(entity.x, entity.y)
           entity.view.rotation += entity.spin * seconds
+          if (entity.kind === 'hazard' && runtime.biome === 'alpine' && Math.random() < seconds * 8) {
+            scene.spawnTrailMote(entity.x, entity.y - 10 * m.unit, 0xe0f2fe)
+          }
         }
+
+        scene.updateEntityVisual(entity, delta, runtime.visualTime, m.unit)
 
         if (
           entity.y > m.height + 55 * m.yScale ||
           entity.x < -60 ||
           entity.x > m.width + 60
         ) {
-          recycle(entity)
+          scene.recycleEntity(entity)
           continue
         }
 
@@ -1236,14 +697,20 @@ export default function ClimbGame({
           Math.hypot(runtime.player.x - entity.x, runtime.player.y - entity.y) <
           entity.radius + 22 * m.unit
         ) {
-          if (entity.kind === 'hazard') damage()
-          if (entity.kind === 'star') runtime.stars += 1
-          if (entity.kind === 'heart' && runtime.lives < 3) {
-            runtime.lives += 1
-            runtime.nextHeartAt = runtime.elapsed + 16000
-            message('Heart restored! ♥', 1000)
+          if (entity.kind === 'hazard') {
+            damage()
+          } else if (entity.kind === 'star') {
+            runtime.stars += 1
+            scene.spawnPickupBurst(entity.x, entity.y, 'star')
+          } else if (entity.kind === 'heart') {
+            if (runtime.lives < 3) {
+              runtime.lives += 1
+              runtime.nextHeartAt = runtime.elapsed + 16000
+              message('Heart restored! ♥', 1000)
+            }
+            scene.spawnPickupBurst(entity.x, entity.y, 'heart')
           }
-          recycle(entity)
+          scene.recycleEntity(entity)
           continue
         }
         next.push(entity)
@@ -1254,22 +721,24 @@ export default function ClimbGame({
 
     const updateSlipSequence = (delta: number) => {
       const slip = runtime.slipSequence
-      if (!slip) return
+      if (!slip || !scene) return
       const m = runtime.metrics
       const seconds = delta / 1000
       slip.timerMs += delta
 
       if (slip.phase === 'freeze') {
-        // Phase 1 (1.6s): Dramatic pause & comical wobble so player can read "OOPS! YOU SLIPPED!"
-        scrollWallsAndParticles(0, delta)
         const wobbleX = Math.sin(slip.timerMs / 45) * 3.5 * m.unit
-        playerLayer.position.set(slip.startX + wobbleX, slip.startY)
-        playerLayer.rotation = Math.sin(slip.timerMs / 65) * 0.22
+        runtime.player.x = slip.startX + wobbleX
+        runtime.player.y = slip.startY
+        slip.rotation = Math.sin(slip.timerMs / 65) * 0.22
+
+        scene.updateWorld(delta, 0, runtime.visualTime, 0, false)
+        scene.updateSea(runtime.seaY, runtime.visualTime, false)
+        syncClimberVisual(delta, slip.rotation)
 
         if (slip.timerMs >= 1600) {
           slip.phase = 'falling'
           slip.timerMs = 0
-          // Keep banner clear during fall or update subtitle
           runtime.eventBanner = {
             title: '💦 OOPS! YOU SLIPPED!',
             subtitle: 'Hold on—going down!',
@@ -1281,55 +750,41 @@ export default function ClimbGame({
       }
 
       if (slip.phase === 'falling') {
-        // Phase 2 (~2.2s): Fall down the cliff face first, then plunge into the rising Mediterranean sea
         const fallDuration = 2200
         const t = Math.min(1, slip.timerMs / fallDuration)
         const seaTarget = slip.seaTargetY
         const waterLineY = Math.max(seaTarget + 18 * m.unit, m.height * 0.78)
-
-        // Smooth camera-relative fall curve:
-        // First 55% of fall: drift toward center-mid while cliffs rush rapidly upward
-        // Last 45% of fall: sea rises into view and climber plunges into the water
         const cliffScrollSpeed = -260 * m.yScale * (0.6 + t * 0.9)
-        scrollWallsAndParticles(cliffScrollSpeed, delta)
 
+        scene.updateWorld(delta, cliffScrollSpeed, runtime.visualTime, 0, false)
+
+        let seaVisible = false
         if (t < 0.55) {
           const k = t / 0.55
           const easeOut = 1 - Math.pow(1 - k, 2)
           const midY = Math.min(slip.startY, m.height * 0.44) + (m.height * 0.48 - Math.min(slip.startY, m.height * 0.44)) * easeOut
           runtime.player.y = slip.startY + (midY - slip.startY) * easeOut
           runtime.seaY = m.height + 28
-          seaView.visible = false
         } else {
           const k = (t - 0.55) / 0.45
           const easeIn = k * k
           const midY = m.height * 0.48
           runtime.player.y = midY + (waterLineY - midY) * easeIn
           runtime.seaY = m.height + 28 + (seaTarget - (m.height + 28)) * k
-          seaView.visible = true
-          seaView.position.set(
-            Math.sin(runtime.visualTime / 480) * 5 * m.xScale,
-            runtime.seaY + Math.sin(runtime.visualTime / 320) * 3 * m.unit,
-          )
+          seaVisible = true
         }
 
-        playerLayer.position.set(runtime.player.x, runtime.player.y)
-        playerLayer.rotation += 4.2 * seconds
+        slip.rotation += 4.2 * seconds
+        scene.updateSea(runtime.seaY, runtime.visualTime, seaVisible)
+        syncClimberVisual(delta, slip.rotation)
 
         if (slip.timerMs >= fallDuration) {
           runtime.player.y = waterLineY
           runtime.seaY = seaTarget
-          seaView.visible = true
-          seaView.position.set(
-            Math.sin(runtime.visualTime / 480) * 5 * m.xScale,
-            runtime.seaY + Math.sin(runtime.visualTime / 320) * 3 * m.unit,
-          )
-          playerLayer.position.set(runtime.player.x, runtime.player.y)
-          playerLayer.rotation = 0.15
+          slip.rotation = 0.15
           slip.phase = 'splash_pause'
           slip.timerMs = 0
 
-          // Lose 1 heart unless already on the last heart
           if (runtime.lives > 1) {
             runtime.lives -= 1
             slip.savedLastHeart = false
@@ -1337,8 +792,8 @@ export default function ClimbGame({
             slip.savedLastHeart = true
           }
 
-          spawnPuffs(runtime.player.x, waterLineY - 6 * m.unit, 18, 220, -240, 0x9be7f2)
-          spawnPuffs(runtime.player.x, waterLineY - 10 * m.unit, 12, 160, -180, 0xffffff)
+          scene.spawnSplash(runtime.player.x, waterLineY - 4 * m.unit)
+          scene.addShake(8.5)
 
           runtime.eventBanner = {
             title: "😵‍💫 YOU'RE DIZZY!",
@@ -1352,20 +807,13 @@ export default function ClimbGame({
         return
       }
 
-      // Phase 3 (2.4s): Bob in the sea while reading "You're dizzy!"
-      scrollWallsAndParticles(0, delta)
       const waterLineY = Math.max(slip.seaTargetY + 18 * m.unit, m.height * 0.78)
-      playerLayer.position.set(
-        runtime.player.x,
-        waterLineY + Math.sin(slip.timerMs / 170) * 4 * m.unit,
-      )
-      seaView.position.set(
-        Math.sin(runtime.visualTime / 480) * 5 * m.xScale,
-        runtime.seaY + Math.sin(runtime.visualTime / 320) * 3 * m.unit,
-      )
+      runtime.player.y = waterLineY + Math.sin(slip.timerMs / 170) * 4 * m.unit
+      scene.updateWorld(delta, 0, runtime.visualTime, 0, false)
+      scene.updateSea(runtime.seaY, runtime.visualTime, true)
+      syncClimberVisual(delta, 0.15)
 
       if (slip.timerMs >= 2400) {
-        // Recover back onto the cliff with 5s dizzy effect
         runtime.slipSequence = null
         runtime.eventBanner = null
         runtime.dizzyRemainingMs = 5000
@@ -1376,19 +824,25 @@ export default function ClimbGame({
         runtime.player.vy = -250 * m.yScale
         runtime.player.invulnerableUntil = runtime.elapsed + 1100
         runtime.nextHazardAt = runtime.elapsed + 1500
-        playerLayer.rotation = 0
-        playerLayer.position.set(runtime.player.x, runtime.player.y)
+        syncClimberVisual(delta, 0)
         message('Feeling dizzy... 😵‍💫', 1800)
         syncHud(true)
       }
     }
 
     const tick = (ticker: Ticker) => {
-      if (runtime.state !== 'playing') return
+      if (runtime.state !== 'playing') {
+        if (runtime.state === 'stage_intro') {
+          const idleDelta = Math.min(ticker.deltaMS, 34)
+          runtime.visualTime += idleDelta
+          scene?.updateWorld(idleDelta, 18 * runtime.metrics.yScale, runtime.visualTime, 0, false)
+          scene?.updateSea(runtime.seaY, runtime.visualTime, runtime.biome === 'mallorca')
+        }
+        return
+      }
       const delta = Math.min(ticker.deltaMS, 34)
       runtime.visualTime += delta
 
-      // Handle Mallorca slip-into-water sequence
       if (runtime.slipSequence) {
         updateSlipSequence(delta)
         return
@@ -1396,6 +850,7 @@ export default function ClimbGame({
 
       if (runtime.freezeUntil > runtime.elapsed) {
         runtime.elapsed += delta
+        scene?.updateWorld(delta, 0, runtime.visualTime, runtime.eventWind, runtime.dizzyRemainingMs > 0)
         if (runtime.elapsed >= runtime.freezeUntil) {
           runtime.freezeUntil = 0
           runtime.eventBanner = null
@@ -1416,7 +871,6 @@ export default function ClimbGame({
         runtime.dizzyRemainingMs = Math.max(0, runtime.dizzyRemainingMs - delta)
       }
 
-      // Trigger "Oops! You slipped!" right as the sea disappears & only sky is visible (~50% of Mallorca)
       const slipTriggerAt = Math.round(runtime.alpineStart * 0.51)
       if (
         runtime.biome === 'mallorca' &&
@@ -1433,6 +887,7 @@ export default function ClimbGame({
           startX: runtime.player.x,
           startY: runtime.player.y,
           seaTargetY: runtime.metrics.height * 0.76,
+          rotation: 0,
           savedLastHeart: false,
         }
         runtime.seaY = runtime.metrics.height + 24
@@ -1445,7 +900,6 @@ export default function ClimbGame({
         return
       }
 
-      // Stage 2 briefing mini-dialog when entering Alpine Cloudline
       if (runtime.elapsed >= runtime.alpineStart && !runtime.stage2Shown) {
         runtime.elapsed = runtime.alpineStart
         runtime.stage2Shown = true
@@ -1456,17 +910,16 @@ export default function ClimbGame({
         runtime.eventLift = 0
         runtime.nextHazardAt = runtime.alpineStart + 1400
         recycleAll()
-        applyBiome('alpine')
+        applyBiome('alpine', true)
         runtime.player.x = runtime.metrics.width / 2
         runtime.player.y = runtime.metrics.height * 0.56
         runtime.player.vx = 0
         runtime.player.vy = 0
-        playerLayer.position.set(runtime.player.x, runtime.player.y)
+        syncClimberVisual(16, 0)
         openStageIntro('alpine', 420)
         return
       }
 
-      // Stage 3 briefing mini-dialog + Basecamp Checkpoint when entering Twilight Summit
       if (runtime.elapsed >= runtime.summitStart && !runtime.stage3Started) {
         runtime.elapsed = runtime.summitStart
         runtime.stage3Started = true
@@ -1481,12 +934,12 @@ export default function ClimbGame({
         runtime.nextHazardAt = runtime.summitStart + 1800
         runtime.nextHeartAt = Infinity
         recycleAll()
-        applyBiome('summit')
+        applyBiome('summit', true)
         runtime.player.x = runtime.metrics.width / 2
         runtime.player.y = runtime.metrics.height * 0.56
         runtime.player.vx = 0
         runtime.player.vy = 0
-        playerLayer.position.set(runtime.player.x, runtime.player.y)
+        syncClimberVisual(16, 0)
         openStageIntro('summit', 420)
         return
       }
@@ -1497,14 +950,13 @@ export default function ClimbGame({
       }
 
       const nextBiome = biomeAt(runtime.elapsed, runtime.difficulty).id
-      if (nextBiome !== runtime.biome) applyBiome(nextBiome)
+      if (nextBiome !== runtime.biome) applyBiome(nextBiome, true)
       if (runtime.eventEndsAt && runtime.elapsed >= runtime.eventEndsAt) {
         runtime.eventEndsAt = 0
         runtime.eventWind = 0
         runtime.eventLift = 0
       }
 
-      // Event 2: Alpine Squall (~32s)
       if (!runtime.alpineEventTriggered && runtime.elapsed >= 32000 && runtime.elapsed < 44000) {
         runtime.alpineEventTriggered = true
         runtime.eventBanner = {
@@ -1522,7 +974,6 @@ export default function ClimbGame({
         return
       }
 
-      // Event 3: Twilight Summit Ridge Updraft (~62s)
       if (!runtime.summitEventTriggered && runtime.elapsed >= 62000 && runtime.elapsed < 76000) {
         runtime.summitEventTriggered = true
         runtime.eventBanner = {
@@ -1572,8 +1023,7 @@ export default function ClimbGame({
       runtime.player.vx += direction * 165 * runtime.metrics.xScale
       runtime.player.armPose = direction
       runtime.player.hopBoostUntil = runtime.elapsed + 140
-      updatePlayerGraphic()
-      spawnChalk(runtime.player.x, runtime.player.y, direction)
+      scene?.spawnChalk(runtime.player.x, runtime.player.y, direction)
     }
 
     const handlePointer = (x: number) => {
@@ -1657,26 +1107,21 @@ export default function ClimbGame({
         app = nextApp
         app.canvas.classList.add('climb-pixi-canvas')
         host.appendChild(app.canvas)
-        app.stage.addChild(backdrop, particleLayer, wallLayer, itemLayer, hazardLayer, playerLayer, seaView, chalkLayer)
-        playerLayer.addChild(playerView, dizzyStarsView)
+
+        scene = new ClimbScene(app, runtime.metrics)
         app.stage.eventMode = 'static'
         app.stage.interactiveChildren = false
         app.stage.on('pointerdown', (event: { global: { x: number } }) => handlePointer(event.global.x))
 
-        for (let index = 0; index < 22; index += 1) {
-          const particle = new Graphics().circle(0, 0, 1.5 + (index % 3)).fill({ color: 0xe0f2fe, alpha: 0.38 })
-          particle.position.set((index * 47) % runtime.metrics.width, (index * 83) % runtime.metrics.height)
-          particles.push(particle)
-          particleLayer.addChild(particle)
-        }
-
-        layout()
+        app.renderer.on('resize', (width, height) => layout(width, height))
+        layout(app.screen.width, app.screen.height)
         reset(true)
+
         tickerUpdate = tick
         app.ticker.add(tickerUpdate)
+
         resizeObserver = new ResizeObserver(() => {
-          app?.resize()
-          layout()
+          app?.queueResize()
         })
         resizeObserver.observe(host)
         window.addEventListener('keydown', handleKey)
@@ -1694,9 +1139,11 @@ export default function ClimbGame({
       resizeObserver?.disconnect()
       window.removeEventListener('keydown', handleKey)
       controlsRef.current = null
+      scene?.destroy()
+      scene = null
       if (app) {
         if (tickerUpdate) app.ticker.remove(tickerUpdate)
-        app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true, texture: true, textureSource: true })
+        app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true })
       }
     }
   }, [])
@@ -1730,13 +1177,18 @@ export default function ClimbGame({
         <span className="game-altitude-counter">{altitude}m</span>
         <div className="game-progress-bar">
           <div className="game-progress-fill" style={{ width: `${progress}%` }} />
+          <span
+            className="game-progress-dot"
+            style={{ left: `${Math.min(98, Math.max(2, progress))}%` }}
+            aria-hidden="true"
+          />
         </div>
-        <span className="game-token-counter">★ {stars}</span>
+        <span key={stars} className="game-token-counter">★ {stars}</span>
         <span className="game-goal-icon" aria-hidden="true">⛰️</span>
       </div>
 
       <div className={`game-arena-container ${biome}`}>
-        <div ref={hostRef} className={`climb-pixi-host ${isDizzy ? 'dizzy' : ''}`} aria-label="Climbing arena" />
+        <div ref={hostRef} className="climb-pixi-host" aria-label="Climbing arena" />
         {toast && <div className="biome-toast">{toast}</div>}
 
         {eventBanner && (
