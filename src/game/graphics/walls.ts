@@ -1,5 +1,5 @@
 import { Container, Graphics, GraphicsContext } from 'pixi.js'
-import { BIOME_PALETTES, type BiomeId, type Metrics } from './types'
+import { BIOME_PALETTES, getWallWidth, type BiomeId, type Metrics } from './types'
 
 type WallSegment = {
   view: Graphics
@@ -29,9 +29,9 @@ export class WallRenderer {
   ): GraphicsContext {
     const ctx = new GraphicsContext()
     const pal = BIOME_PALETTES[biome]
-    const xs = metrics.xScale
+    const xs = metrics.unit
     const ys = metrics.yScale
-    const wallW = 20 * xs
+    const wallW = getWallWidth(metrics)
 
     // Variation offsets per variant index
     const lOut1 = (3 + ((variant * 2) % 5)) * xs

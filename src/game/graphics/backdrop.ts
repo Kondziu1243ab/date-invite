@@ -1,6 +1,6 @@
 import { Container, FillGradient, Graphics, Sprite } from 'pixi.js'
 import type { GameTextures } from './textures'
-import { BIOME_PALETTES, type BiomeId, type Metrics } from './types'
+import { BIOME_PALETTES, getWallWidth, type BiomeId, type Metrics } from './types'
 
 type ParallaxCloud = {
   view: Graphics
@@ -71,10 +71,12 @@ export class BackdropRenderer {
 
   private initClouds(): void {
     const configs = [
-      { xFrac: 0.18, yFrac: 0.2, w: 96, speedX: 7, parallaxY: 0.1 },
-      { xFrac: 0.65, yFrac: 0.34, w: 118, speedX: 11, parallaxY: 0.16 },
-      { xFrac: 0.35, yFrac: 0.52, w: 84, speedX: 5.5, parallaxY: 0.08 },
-      { xFrac: 0.82, yFrac: 0.68, w: 108, speedX: 9, parallaxY: 0.2 },
+      { xFrac: 0.14, yFrac: 0.18, w: 96, speedX: 7, parallaxY: 0.1 },
+      { xFrac: 0.48, yFrac: 0.27, w: 104, speedX: 8.5, parallaxY: 0.12 },
+      { xFrac: 0.78, yFrac: 0.36, w: 118, speedX: 11, parallaxY: 0.16 },
+      { xFrac: 0.28, yFrac: 0.52, w: 84, speedX: 5.5, parallaxY: 0.08 },
+      { xFrac: 0.64, yFrac: 0.64, w: 92, speedX: 6.5, parallaxY: 0.14 },
+      { xFrac: 0.88, yFrac: 0.74, w: 108, speedX: 9, parallaxY: 0.2 },
     ]
     for (const cfg of configs) {
       const g = new Graphics()
@@ -147,7 +149,7 @@ export class BackdropRenderer {
       this.cliffSegments.push({ view: g, y: 0 })
     }
 
-    const wallW = 20 * m.xScale
+    const wallW = getWallWidth(m)
     const innerW = Math.max(40, m.width - wallW * 2)
 
     this.cliffSegments.forEach((seg, idx) => {

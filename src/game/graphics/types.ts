@@ -18,6 +18,9 @@ export const createMetrics = (width: number, height: number): Metrics => ({
   unit: Math.max(Math.min(width / 340, height / 520), 0.72),
 })
 
+export const getWallWidth = (metrics: Metrics): number =>
+  Math.min(22 * metrics.xScale, 32 * metrics.unit)
+
 export type BiomePalette = {
   skyTop: number
   skyMid: number

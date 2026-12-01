@@ -50,7 +50,7 @@ export class SeaRenderer {
     })
 
     // Back wave crest
-    const waves = 7
+    const waves = Math.max(7, Math.round(width / 85))
     const segW = (width + pad * 2) / waves
     this.backWaveG.clear()
     this.backWaveG.moveTo(-pad, 10 * unit)
